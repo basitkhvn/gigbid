@@ -45,10 +45,12 @@ async def stream(run_id: str, request: Request, user: dict = Depends(current_use
             for e in evs:
                 last = e["id"]
                 yield {"event": "node", "data": json.dumps({"node": e["node"], "ts": e["ts"], **json.loads(e["data"])})}
-                if e["node"] in ("__end__", "__error__"):
-                    return
             st = one("SELECT status FROM runs WHERE id=?", run_id)
-            if st and st["status"] not in ("running",) and not evs:
+            active = bool(st) and st["status"] in ("running", "queued")
+            # a replayed or resumed run has older __end__ events in its log: stop only at the end of the log
+            if evs and evs[-1]["node"] in ("__end__", "__error__") and not active:
+                return
+            if st and not active and not evs:
                 yield {"event": "node", "data": json.dumps({"node": "__end__", "status": st["status"]})}
                 return
             await asyncio.sleep(0.4)
@@ -76,6 +78,8 @@ async def history(run_id: str, user: dict = Depends(current_user)):
 async def replay(run_id: str, checkpoint_id: str, user: dict = Depends(current_user)):
     r = _own(run_id, user)
     cfg = {"configurable": {**runs.cfg_of(run_id)["configurable"], "checkpoint_id": checkpoint_id}}
+    snap = await runs.GRAPHS[r["kind"]].aget_state(cfg)
     runs._set(run_id, status="running")
+    runs._event(run_id, "__replay__", {"summary": "replaying from " + (", ".join(snap.next) or "end")})
     runs.TASKS[run_id] = asyncio.create_task(runs._drive(run_id, r["kind"], None, cfg))
     return {"ok": True}

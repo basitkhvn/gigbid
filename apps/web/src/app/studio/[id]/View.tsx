@@ -7,6 +7,25 @@ import ApprovalPanel from "@/components/ApprovalPanel";
 import EvidenceHover from "@/components/EvidenceHover";
 import { Badge, btnGhost, Card, ErrorState, input, Loading, Page } from "@/components/ui";
 
+// the simulated client decides at the moment of submission; only these three outcomes come with a message
+const OUTCOMES: Record<string, { tone: "green" | "amber" | "zinc"; text: string; message?: boolean }> = {
+  hired: { tone: "green", text: "The client wants to hire you.", message: true },
+  interview: { tone: "green", text: "The client asked for an interview.", message: true },
+  replied: { tone: "green", text: "The client replied.", message: true },
+  viewed: { tone: "amber", text: "The client viewed your proposal but sent no message." },
+  ignored: { tone: "zinc", text: "The client did not respond." },
+};
+
+function ClientResponse({ outcome }: { outcome: string }) {
+  const o = OUTCOMES[outcome] ?? { tone: "zinc" as const, text: "" };
+  return (
+    <div data-testid="client-response" className="flex flex-wrap items-center gap-2 rounded border border-zinc-200 bg-white p-3 text-sm dark:border-zinc-700 dark:bg-zinc-900">
+      <span className="font-medium">Client response:</span><Badge tone={o.tone}>{outcome}</Badge><span>{o.text}</span>
+      {o.message && <Link className="text-indigo-700 underline dark:text-indigo-300" href="/messages">Open Messages</Link>}
+    </div>
+  );
+}
+
 export default function Studio() {
   const ready = useAuthGuard(); const id = useRouteId();
   const { data, error, loading, reload } = useApi<any>(ready ? `/proposals/${encodeURIComponent(id)}` : null);
@@ -34,6 +53,7 @@ export default function Studio() {
       <div className="flex flex-wrap items-center gap-2"><Badge tone={status === "submitted" ? "green" : "indigo"}>{status}</Badge>
         {data.claim_stats && <Badge>claims unsupported {data.claim_stats.unsupported_before} → {data.claim_stats.unsupported_after} of {data.claim_stats.claims_before}</Badge>}</div>
       {status === "submitted" && <p role="status" data-testid="submitted" className="rounded bg-green-100 p-3 text-sm text-green-900 dark:bg-green-950 dark:text-green-200">Submitted — {data.submission?.connects_spent} Connects spent (proposal {data.submission?.proposal_id}).</p>}
+      {status === "submitted" && data.submission?.status && <ClientResponse outcome={data.submission.status} />}
       {status === "rejected" && <p role="status" className="rounded bg-zinc-200 p-3 text-sm dark:bg-zinc-800">Rejected: {data.approval?.reason}</p>}
       {status === "blocked_by_compliance" && <p role="alert" className="rounded bg-red-100 p-3 text-sm text-red-900">Blocked by Compliance: {data.compliance?.reason}</p>}
       <div className="grid gap-4 lg:grid-cols-3">

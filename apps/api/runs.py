@@ -37,14 +37,19 @@ def run_id_for(kind: str, user_id: str, key: str) -> str:
 async def _drive(run_id: str, kind: str, payload, cfg):
     g = GRAPHS[kind]
     try:
-        async for chunk in g.astream(payload, cfg, stream_mode="updates"):
+        async for mode, chunk in g.astream(payload, cfg, stream_mode=["updates", "tasks"]):
+            if mode == "tasks":
+                if "input" in chunk:  # a node has STARTED (results arrive through "updates")
+                    _event(run_id, "__task__", {"task": chunk["name"]})
+                continue
             for node, upd in chunk.items():
                 if node == "__interrupt__":
                     continue
                 keys = list((upd or {}).keys()) if isinstance(upd, dict) else []
                 _event(run_id, node, {"keys": keys, "status": (upd or {}).get("status") if isinstance(upd, dict) else None,
                                       "summary": _summ(node, upd)})
-        st = await g.aget_state(cfg)
+        # read the LATEST state of the thread: after a replay, cfg still points at the old checkpoint
+        st = await g.aget_state({"configurable": {"thread_id": cfg["configurable"]["thread_id"]}})
         status = st.values.get("status", "done")
         if st.next:  # paused at an interrupt
             status = "awaiting_approval"
