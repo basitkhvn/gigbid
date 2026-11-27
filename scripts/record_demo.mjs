@@ -152,6 +152,31 @@ async function main() {
     deviceScaleFactor: 1,
     recordVideo: { dir: RAW, size: { width: 1280, height: 720 } },
   });
+  // Headless recordings have no mouse pointer: draw one (arrow + click ripple) that follows the real mouse events Playwright dispatches.
+  await context.addInitScript(() => {
+    const setup = () => {
+      if (document.getElementById("__cur")) return;
+      const st = document.createElement("style");
+      st.textContent = `#__cur{position:fixed;z-index:2147483647;left:0;top:0;width:26px;height:26px;pointer-events:none;transition:transform .35s cubic-bezier(.22,.8,.3,1);filter:drop-shadow(0 2px 3px rgba(0,0,0,.45));will-change:transform}
+#__cur.down{transform-origin:2px 2px}
+.__rip{position:fixed;z-index:2147483646;pointer-events:none;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;border:3px solid #6366f1;background:rgba(99,102,241,.25);animation:__rip .6s ease-out forwards}
+@keyframes __rip{to{transform:scale(4.2);opacity:0}}`;
+      document.head.appendChild(st);
+      const c = document.createElement("div"); c.id = "__cur";
+      c.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24"><path d="M3 2l7.5 19 2.6-7.6L21 10.8z" fill="#fff" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+      document.body.appendChild(c);
+      let pos = [60, 60]; try { pos = JSON.parse(sessionStorage.getItem("__curpos") || "[60,60]"); } catch {}
+      const move = (x, y) => { c.style.transform = `translate(${x - 3}px,${y - 2}px)`; try { sessionStorage.setItem("__curpos", JSON.stringify([x, y])); } catch {} };
+      c.style.transition = "none"; move(pos[0], pos[1]); void c.offsetWidth; c.style.transition = "";
+      addEventListener("mousemove", (e) => move(e.clientX, e.clientY), true);
+      addEventListener("mousedown", (e) => {
+        const r = document.createElement("div"); r.className = "__rip"; r.style.left = e.clientX + "px"; r.style.top = e.clientY + "px";
+        document.body.appendChild(r); setTimeout(() => r.remove(), 700);
+        c.animate([{ scale: 1 }, { scale: .8 }, { scale: 1 }], { duration: 250 });
+      }, true);
+    };
+    if (document.body) setup(); else addEventListener("DOMContentLoaded", setup);
+  });
   const page = await context.newPage();
   const video = page.video();
   const results = [];
